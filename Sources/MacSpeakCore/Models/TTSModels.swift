@@ -2,9 +2,112 @@ import Foundation
 
 public enum TTSEngine: String, Codable, CaseIterable, Sendable, Identifiable {
     case appleNative = "apple-native"
+    case sherpaOnnx = "sherpa-onnx"
     case gemini = "gemini"
 
     public var id: String { rawValue }
+}
+
+public enum SherpaTTSArchitecture: String, Codable, Hashable, Sendable {
+    case supertonic
+    case kokoro
+}
+
+public struct LocalTTSVoice: Identifiable, Codable, Hashable, Sendable {
+    public let id: String
+    public let speakerID: Int32
+    public let name: String
+    public let detailES: String
+    public let detailEN: String
+    public let languages: [String]
+
+    public init(
+        speakerID: Int32,
+        name: String,
+        detailES: String,
+        detailEN: String,
+        languages: [String] = []
+    ) {
+        self.id = String(speakerID)
+        self.speakerID = speakerID
+        self.name = name
+        self.detailES = detailES
+        self.detailEN = detailEN
+        self.languages = languages
+    }
+}
+
+public struct LocalTTSLanguage: Identifiable, Codable, Hashable, Sendable {
+    public let code: String
+    public let nameES: String
+    public let nameEN: String
+
+    public var id: String { code }
+
+    public init(code: String, nameES: String, nameEN: String) {
+        self.code = code
+        self.nameES = nameES
+        self.nameEN = nameEN
+    }
+}
+
+public struct TTSModelCatalogEntry: Identifiable, Codable, Hashable, Sendable {
+    public let id: String
+    public let displayName: String
+    public let architecture: SherpaTTSArchitecture
+    public let huggingFaceRepo: String
+    public let files: [ModelFileSpec]
+    public let languages: [String]
+    public let supportedLanguageOptions: [LocalTTSLanguage]
+    public let voices: [LocalTTSVoice]
+    public let sampleRate: Int
+    public let diskSizeMB: Int
+    public let estimatedRAMMB: Int
+    public let speedRating: Int
+    public let qualityRating: Int
+    public let summaryES: String
+    public let summaryEN: String
+
+    public init(
+        id: String,
+        displayName: String,
+        architecture: SherpaTTSArchitecture,
+        huggingFaceRepo: String,
+        files: [ModelFileSpec],
+        languages: [String],
+        supportedLanguageOptions: [LocalTTSLanguage] = [],
+        voices: [LocalTTSVoice],
+        sampleRate: Int,
+        diskSizeMB: Int,
+        estimatedRAMMB: Int,
+        speedRating: Int,
+        qualityRating: Int,
+        summaryES: String,
+        summaryEN: String
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.architecture = architecture
+        self.huggingFaceRepo = huggingFaceRepo
+        self.files = files
+        self.languages = languages
+        self.supportedLanguageOptions = supportedLanguageOptions
+        self.voices = voices
+        self.sampleRate = sampleRate
+        self.diskSizeMB = diskSizeMB
+        self.estimatedRAMMB = estimatedRAMMB
+        self.speedRating = speedRating
+        self.qualityRating = qualityRating
+        self.summaryES = summaryES
+        self.summaryEN = summaryEN
+    }
+
+    public func resolvedVoice(for voiceID: String) -> LocalTTSVoice? {
+        if let exact = voices.first(where: { $0.id == voiceID }) {
+            return exact
+        }
+        return voices.first
+    }
 }
 
 public enum SystemVoiceQuality: Int, Codable, Comparable, Sendable {
@@ -78,6 +181,7 @@ public struct TTSRequest: Sendable, Equatable {
     public let text: String
     public let modelID: String
     public let voiceID: String
+    public let languageCode: String?
     public let stylePreset: TTSStylePreset
     public let customStyleInstruction: String
 
@@ -86,6 +190,7 @@ public struct TTSRequest: Sendable, Equatable {
         text: String,
         modelID: String = "gemini-2.5-flash-preview-tts",
         voiceID: String,
+        languageCode: String? = nil,
         stylePreset: TTSStylePreset = .natural,
         customStyleInstruction: String = ""
     ) {
@@ -93,6 +198,7 @@ public struct TTSRequest: Sendable, Equatable {
         self.text = text
         self.modelID = modelID
         self.voiceID = voiceID
+        self.languageCode = languageCode
         self.stylePreset = stylePreset
         self.customStyleInstruction = customStyleInstruction
     }

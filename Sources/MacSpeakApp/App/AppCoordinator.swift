@@ -19,6 +19,7 @@ public final class AppCoordinator {
             settingsStore.save(settings)
             ttsCoordinator.setPlaybackRate(settings.ttsPlaybackRate)
             ttsCoordinator.setOutputDeviceUID(settings.preferredOutputDeviceUID)
+            ttsCoordinator.setModelUnloadPolicy(settings.modelUnloadPolicy)
             onSettingsChanged?(settings)
         }
     }
@@ -26,6 +27,7 @@ public final class AppCoordinator {
     public var selectedPopoverMode: PopoverMode
     public var selectedStudioSection: StudioSection = .tts
     public var hasGeminiAPIKey: Bool = false
+    public var sherpaTTSSupported: Bool = false
     public var permissions: PermissionsSnapshot
     public var ttsText: String = ""
     public var inputDevices: [AudioDeviceInfo] = []
@@ -66,10 +68,14 @@ public final class AppCoordinator {
         self.permissions = permissionsManager.snapshot()
         let dlManager = ModelDownloadManager()
         self.modelDownloadManager = dlManager
+        let sherpaTTSProvider = SherpaOnnxTTSProvider(
+            modelDirectoryResolver: { dlManager.ttsDirectory(for: $0) }
+        )
         self.ttsCoordinator = TTSCoordinator(
             providers: [
                 .gemini: GeminiTTSProvider(secretStore: secretStore),
-                .appleNative: AppleTTSProvider()
+                .appleNative: AppleTTSProvider(),
+                .sherpaOnnx: sherpaTTSProvider
             ]
         )
         let sherpaProvider = SherpaOnnxProvider(sileroVADURLProvider: { dlManager.sileroVADURL })
@@ -93,12 +99,14 @@ public final class AppCoordinator {
         }
         self.ttsCoordinator.setPlaybackRate(loaded.ttsPlaybackRate)
         self.ttsCoordinator.setOutputDeviceUID(loaded.preferredOutputDeviceUID)
+        self.ttsCoordinator.setModelUnloadPolicy(loaded.modelUnloadPolicy)
         self.ttsCoordinator.onStateChanged = { [weak self] state in
             self?.ttsState = state
         }
         self.sttCoordinator.onStateChanged = { [weak self] state in
             self?.dictationState = state
         }
+        self.sherpaTTSSupported = SherpaOnnxRuntime.shared.supportsTTS()
         refreshAPIKeyStatus()
         refreshAudioDevices()
         refreshSystemVoices()
@@ -156,10 +164,40 @@ public final class AppCoordinator {
         }
     }
 
+    public var activeLocalTTSModel: TTSModelCatalogEntry {
+        CuratedTTSModelCatalog.entry(id: settings.activeLocalTTSModelID) ?? CuratedTTSModelCatalog.entries[0]
+    }
+
+    public func activateLocalTTSModel(_ entry: TTSModelCatalogEntry) {
+        settings.activeLocalTTSModelID = entry.id
+        if entry.voices.first(where: { $0.id == settings.localTTSVoiceID }) == nil,
+           let firstVoice = entry.voices.first {
+            settings.localTTSVoiceID = firstVoice.id
+        }
+        if !entry.supportedLanguageOptions.isEmpty,
+           !entry.supportedLanguageOptions.contains(where: { $0.code == settings.localTTSLanguageCode }),
+           let firstLang = entry.supportedLanguageOptions.first {
+            settings.localTTSLanguageCode = firstLang.code
+        }
+    }
+
+    public func downloadTTSModel(_ entry: TTSModelCatalogEntry) {
+        modelDownloadManager.startTTSDownload(for: entry)
+    }
+
+    public func deleteTTSModel(_ entry: TTSModelCatalogEntry) {
+        if settings.activeLocalTTSModelID == entry.id {
+            Task { await ttsCoordinator.unloadLocalModelNow() }
+        }
+        try? modelDownloadManager.deleteTTSModel(entry)
+    }
+
     public var canSynthesizeCurrentEngine: Bool {
         switch settings.ttsEngine {
         case .appleNative:
             return true
+        case .sherpaOnnx:
+            return sherpaTTSSupported && modelDownloadManager.isTTSInstalled(activeLocalTTSModel)
         case .gemini:
             return hasGeminiAPIKey
         }
@@ -172,23 +210,46 @@ public final class AppCoordinator {
                 return match.name
             }
             return t("Voz de macOS", en: "macOS Voice")
+        case .sherpaOnnx:
+            let model = activeLocalTTSModel
+            if let voice = model.resolvedVoice(for: settings.localTTSVoiceID) {
+                return voice.name
+            }
+            return model.displayName
         case .gemini:
             return settings.ttsVoiceID
         }
     }
 
     public func currentTTSRequest(textOverride: String? = nil) -> TTSRequest {
-        let voiceID = settings.ttsEngine == .appleNative
-            ? settings.appleTTSVoiceID
-            : settings.ttsVoiceID
-        return TTSRequest(
-            engine: settings.ttsEngine,
-            text: textOverride ?? ttsText,
-            modelID: settings.ttsModelID,
-            voiceID: voiceID,
-            stylePreset: settings.ttsStylePreset,
-            customStyleInstruction: settings.ttsCustomStyleInstruction
-        )
+        switch settings.ttsEngine {
+        case .appleNative:
+            return TTSRequest(
+                engine: .appleNative,
+                text: textOverride ?? ttsText,
+                modelID: "apple-native",
+                voiceID: settings.appleTTSVoiceID
+            )
+        case .sherpaOnnx:
+            let model = activeLocalTTSModel
+            let voice = model.resolvedVoice(for: settings.localTTSVoiceID)
+            return TTSRequest(
+                engine: .sherpaOnnx,
+                text: textOverride ?? ttsText,
+                modelID: model.id,
+                voiceID: voice?.id ?? settings.localTTSVoiceID,
+                languageCode: settings.localTTSLanguageCode
+            )
+        case .gemini:
+            return TTSRequest(
+                engine: .gemini,
+                text: textOverride ?? ttsText,
+                modelID: settings.ttsModelID,
+                voiceID: settings.ttsVoiceID,
+                stylePreset: settings.ttsStylePreset,
+                customStyleInstruction: settings.ttsCustomStyleInstruction
+            )
+        }
     }
 
     public func toggleTTSPlayback() {
@@ -234,6 +295,27 @@ public final class AppCoordinator {
             text: sample,
             modelID: "apple-native",
             voiceID: voice.id
+        )
+        ttsCoordinator.setOutputDeviceUID(settings.preferredOutputDeviceUID)
+        ttsCoordinator.speak(req, rate: settings.ttsPlaybackRate)
+    }
+
+    public func previewLocalTTSVoice(_ voice: LocalTTSVoice, model: TTSModelCatalogEntry) {
+        let lang = model.supportedLanguageOptions.contains(where: { $0.code == settings.localTTSLanguageCode })
+            ? settings.localTTSLanguageCode
+            : (model.supportedLanguageOptions.first?.code ?? "en")
+        let sample: String
+        if lang == "es" {
+            sample = "Hola, soy la voz \(voice.name) ejecutándose de forma local en MacSpeak."
+        } else {
+            sample = "Hello, this is voice \(voice.name) running locally on MacSpeak."
+        }
+        let req = TTSRequest(
+            engine: .sherpaOnnx,
+            text: sample,
+            modelID: model.id,
+            voiceID: voice.id,
+            languageCode: lang
         )
         ttsCoordinator.setOutputDeviceUID(settings.preferredOutputDeviceUID)
         ttsCoordinator.speak(req, rate: settings.ttsPlaybackRate)

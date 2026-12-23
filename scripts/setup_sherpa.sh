@@ -6,16 +6,43 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 VERSION="${SHERPA_ONNX_VERSION:-2.0.4}"
 ARCH="$(uname -m)"
 VENDOR_DIR="$PROJECT_DIR/.vendor/sherpa-onnx"
+FORCE=false
 
-if [[ -f "$VENDOR_DIR/lib/libsherpa-onnx-c-api.dylib" ]]; then
-    echo "==> sherpa-onnx v${VERSION} ya está instalado en $VENDOR_DIR"
+for arg in "$@"; do
+    case "$arg" in
+        --force)
+            FORCE=true
+            ;;
+        -h|--help)
+            echo "Uso: $0 [--force]"
+            echo "  Descarga sherpa-onnx v${VERSION} (STT + TTS) para macOS en .vendor/sherpa-onnx"
+            exit 0
+            ;;
+        *)
+            echo "Opción desconocida: $arg" >&2
+            exit 1
+            ;;
+    esac
+done
+
+LIB_PATH="$VENDOR_DIR/lib/libsherpa-onnx-c-api.dylib"
+has_tts_symbol() {
+    [[ -f "$LIB_PATH" ]] && nm -gU "$LIB_PATH" 2>/dev/null | grep -q "SherpaOnnxCreateOfflineTts"
+}
+
+if [[ "$FORCE" != true ]] && has_tts_symbol; then
+    echo "==> sherpa-onnx v${VERSION} (con soporte TTS) ya está instalado en $VENDOR_DIR"
     exit 0
 fi
 
+if [[ -f "$LIB_PATH" && "$FORCE" != true ]]; then
+    echo "==> Se detectó una copia previa de sherpa-onnx sin soporte TTS. Actualizando..."
+fi
+
 if [[ "$ARCH" == "arm64" ]]; then
-    ARCHIVE_NAME="sherpa-onnx-v${VERSION}-osx-arm64-shared-no-tts-lib.tar.bz2"
+    ARCHIVE_NAME="sherpa-onnx-v${VERSION}-osx-arm64-shared-lib.tar.bz2"
 else
-    ARCHIVE_NAME="sherpa-onnx-v${VERSION}-osx-universal2-shared-no-tts-lib.tar.bz2"
+    ARCHIVE_NAME="sherpa-onnx-v${VERSION}-osx-universal2-shared-lib.tar.bz2"
 fi
 
 URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/v${VERSION}/${ARCHIVE_NAME}"
@@ -37,5 +64,9 @@ if [[ -z "$EXTRACTED_DIR" ]]; then
 fi
 
 cp -R "$EXTRACTED_DIR/"* "$VENDOR_DIR/"
-echo "==> sherpa-onnx v${VERSION} listo en $VENDOR_DIR"
+if ! has_tts_symbol; then
+    echo "Error: la librería descargada no exporta SherpaOnnxCreateOfflineTts." >&2
+    exit 1
+fi
+echo "==> sherpa-onnx v${VERSION} (STT + TTS) listo en $VENDOR_DIR"
 ls -lh "$VENDOR_DIR/lib"

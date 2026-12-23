@@ -11,6 +11,8 @@ public enum TTSError: Error, LocalizedError, Equatable, Sendable {
     case noAudioData
     case audioEngineFailure(String)
     case exportFailed(String)
+    case localModelNotInstalled(String)
+    case localEngineUnavailable(String)
 
     public var errorDescription: String? {
         switch self {
@@ -37,6 +39,10 @@ public enum TTSError: Error, LocalizedError, Equatable, Sendable {
             return "Error en el motor de audio de macOS: \(detail)"
         case .exportFailed(let detail):
             return "No se pudo exportar el archivo de audio: \(detail)"
+        case .localModelNotInstalled(let name):
+            return "El modelo TTS local '\(name)' no está descargado. Descárgalo desde Estudio TTS."
+        case .localEngineUnavailable(let detail):
+            return "Motor TTS local sherpa-onnx no disponible: \(detail)"
         }
     }
 }
@@ -45,4 +51,8 @@ public protocol TTSProvider: Sendable {
     var providerID: String { get }
     func synthesizeStream(_ request: TTSRequest) -> AsyncThrowingStream<PCMChunk, Error>
     func validateCredentials(modelID: String) async throws
+}
+
+public protocol UnloadableTTSProvider: TTSProvider {
+    func unload() async
 }

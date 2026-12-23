@@ -65,9 +65,11 @@ public enum FileIntegrityVerifier {
 @Observable
 public final class ModelDownloadManager {
     public var states: [String: ModelInstallState] = [:]
+    public var ttsStates: [String: ModelInstallState] = [:]
     public let modelsRootURL: URL
 
     private var activeTasks: [String: Task<Void, Never>] = [:]
+    private var activeTTSTasks: [String: Task<Void, Never>] = [:]
     private let session: URLSession
 
     public init(modelsRootURL: URL? = nil, session: URLSession = .shared) {
@@ -84,6 +86,14 @@ public final class ModelDownloadManager {
 
     public nonisolated func directory(for entry: ModelCatalogEntry) -> URL {
         modelsRootURL.appendingPathComponent(entry.id, isDirectory: true)
+    }
+
+    public nonisolated var ttsModelsRootURL: URL {
+        modelsRootURL.appendingPathComponent("tts", isDirectory: true)
+    }
+
+    public nonisolated func ttsDirectory(for entry: TTSModelCatalogEntry) -> URL {
+        ttsModelsRootURL.appendingPathComponent(entry.id, isDirectory: true)
     }
 
     public nonisolated var whisperKitRootURL: URL {
@@ -112,6 +122,17 @@ public final class ModelDownloadManager {
         }
     }
 
+    public func ttsState(for entry: TTSModelCatalogEntry) -> ModelInstallState {
+        ttsStates[entry.id] ?? .notInstalled
+    }
+
+    public func isTTSInstalled(_ entry: TTSModelCatalogEntry) -> Bool {
+        if case .installed = ttsState(for: entry) {
+            return true
+        }
+        return false
+    }
+
     public func refreshInstalledStates() {
         let fm = FileManager.default
         for entry in CuratedModelCatalog.entries {
@@ -137,6 +158,18 @@ public final class ModelDownloadManager {
                 } else {
                     states[entry.id] = .notInstalled
                 }
+            }
+        }
+
+        for entry in CuratedTTSModelCatalog.entries {
+            if activeTTSTasks[entry.id] != nil {
+                continue
+            }
+            let dir = ttsDirectory(for: entry)
+            if (try? FileIntegrityVerifier.validateDirectory(dir, requiredFiles: entry.files)) != nil {
+                ttsStates[entry.id] = .installed(diskBytes: Self.directorySize(at: dir))
+            } else {
+                ttsStates[entry.id] = .notInstalled
             }
         }
     }
@@ -203,45 +236,14 @@ public final class ModelDownloadManager {
 
                 let stagingDir = self.modelsRootURL.appendingPathComponent(".\(entry.id).staging", isDirectory: true)
                 let finalDir = self.directory(for: entry)
-                let fm = FileManager.default
-                try? fm.removeItem(at: stagingDir)
-                try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-
-                let totalEstimated = max(entry.files.reduce(Int64(0)) { $0 + max($1.approximateBytes, 1) }, 1)
-                var completedBytes: Int64 = 0
-
-                for spec in entry.files {
-                    try Task.checkCancellation()
-                    let remoteURL = try Self.huggingFaceResolveURL(repo: repo, path: spec.remotePath)
-                    let destinationFile = stagingDir.appendingPathComponent(spec.localFilename)
-                    let completedSoFar = completedBytes
-                    let downloadedFileBytes = try await self.downloadFile(
-                        from: remoteURL,
-                        to: destinationFile,
-                        filename: spec.localFilename
-                    ) { [weak self] fileDownloaded, fileExpected in
-                        let currentTotal = max(totalEstimated, completedSoFar + max(fileExpected, spec.approximateBytes))
-                        let overallDownloaded = completedSoFar + fileDownloaded
-                        let progress = min(0.99, Double(overallDownloaded) / Double(max(currentTotal, 1)))
-                        Task { @MainActor [weak self] in
-                            self?.states[entry.id] = .downloading(
-                                progress: progress,
-                                downloadedBytes: overallDownloaded,
-                                totalBytes: currentTotal
-                            )
-                        }
-                    }
-                    completedBytes += downloadedFileBytes
+                let diskBytes = try await self.downloadAndValidateFiles(
+                    repo: repo,
+                    files: entry.files,
+                    stagingDir: stagingDir,
+                    finalDir: finalDir
+                ) { [weak self] newState in
+                    self?.states[entry.id] = newState
                 }
-
-                self.states[entry.id] = .validating
-                try FileIntegrityVerifier.validateDirectory(stagingDir, requiredFiles: entry.files)
-
-                if fm.fileExists(atPath: finalDir.path) {
-                    try fm.removeItem(at: finalDir)
-                }
-                try fm.moveItem(at: stagingDir, to: finalDir)
-                let diskBytes = Self.directorySize(at: finalDir)
                 self.states[entry.id] = .installed(diskBytes: diskBytes)
             } catch is CancellationError {
                 self.cleanupStaging(for: entry)
@@ -275,6 +277,105 @@ public final class ModelDownloadManager {
             }
         }
         states[entry.id] = .notInstalled
+    }
+
+    public func startTTSDownload(for entry: TTSModelCatalogEntry) {
+        guard activeTTSTasks[entry.id] == nil else { return }
+
+        let expectedTotal = max(entry.files.reduce(Int64(0)) { $0 + max($1.approximateBytes, 1) }, Int64(entry.diskSizeMB) * 1_048_576, 1)
+        ttsStates[entry.id] = .downloading(progress: 0, downloadedBytes: 0, totalBytes: expectedTotal)
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer { self.activeTTSTasks[entry.id] = nil }
+
+            do {
+                try FileManager.default.createDirectory(at: self.ttsModelsRootURL, withIntermediateDirectories: true)
+                let stagingDir = self.ttsModelsRootURL.appendingPathComponent(".\(entry.id).staging", isDirectory: true)
+                let finalDir = self.ttsDirectory(for: entry)
+                let diskBytes = try await self.downloadAndValidateFiles(
+                    repo: entry.huggingFaceRepo,
+                    files: entry.files,
+                    stagingDir: stagingDir,
+                    finalDir: finalDir
+                ) { [weak self] newState in
+                    self?.ttsStates[entry.id] = newState
+                }
+                self.ttsStates[entry.id] = .installed(diskBytes: diskBytes)
+            } catch is CancellationError {
+                self.cleanupTTSStaging(for: entry)
+                self.ttsStates[entry.id] = .notInstalled
+            } catch {
+                self.cleanupTTSStaging(for: entry)
+                self.ttsStates[entry.id] = .failed(error.localizedDescription)
+            }
+        }
+
+        activeTTSTasks[entry.id] = task
+    }
+
+    public func cancelTTSDownload(for entry: TTSModelCatalogEntry) {
+        activeTTSTasks[entry.id]?.cancel()
+        activeTTSTasks[entry.id] = nil
+        cleanupTTSStaging(for: entry)
+        ttsStates[entry.id] = .notInstalled
+    }
+
+    public func deleteTTSModel(_ entry: TTSModelCatalogEntry) throws {
+        cancelTTSDownload(for: entry)
+        let dir = ttsDirectory(for: entry)
+        if FileManager.default.fileExists(atPath: dir.path) {
+            try FileManager.default.removeItem(at: dir)
+        }
+        ttsStates[entry.id] = .notInstalled
+    }
+
+    private func downloadAndValidateFiles(
+        repo: String,
+        files: [ModelFileSpec],
+        stagingDir: URL,
+        finalDir: URL,
+        onState: @escaping @MainActor (ModelInstallState) -> Void
+    ) async throws -> Int64 {
+        let fm = FileManager.default
+        try? fm.removeItem(at: stagingDir)
+        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+
+        let totalEstimated = max(files.reduce(Int64(0)) { $0 + max($1.approximateBytes, 1) }, 1)
+        var completedBytes: Int64 = 0
+
+        for spec in files {
+            try Task.checkCancellation()
+            let remoteURL = try Self.huggingFaceResolveURL(repo: repo, path: spec.remotePath)
+            let destinationFile = stagingDir.appendingPathComponent(spec.localFilename)
+            let completedSoFar = completedBytes
+            let downloadedFileBytes = try await self.downloadFile(
+                from: remoteURL,
+                to: destinationFile,
+                filename: spec.localFilename
+            ) { fileDownloaded, fileExpected in
+                let currentTotal = max(totalEstimated, completedSoFar + max(fileExpected, spec.approximateBytes))
+                let overallDownloaded = completedSoFar + fileDownloaded
+                let progress = min(0.99, Double(overallDownloaded) / Double(max(currentTotal, 1)))
+                Task { @MainActor in
+                    onState(.downloading(
+                        progress: progress,
+                        downloadedBytes: overallDownloaded,
+                        totalBytes: currentTotal
+                    ))
+                }
+            }
+            completedBytes += downloadedFileBytes
+        }
+
+        onState(.validating)
+        try FileIntegrityVerifier.validateDirectory(stagingDir, requiredFiles: files)
+
+        if fm.fileExists(atPath: finalDir.path) {
+            try fm.removeItem(at: finalDir)
+        }
+        try fm.moveItem(at: stagingDir, to: finalDir)
+        return Self.directorySize(at: finalDir)
     }
 
     public func ensureSileroVADInstalled() async throws {
@@ -357,6 +458,11 @@ public final class ModelDownloadManager {
 
     private func cleanupStaging(for entry: ModelCatalogEntry) {
         let stagingDir = modelsRootURL.appendingPathComponent(".\(entry.id).staging", isDirectory: true)
+        try? FileManager.default.removeItem(at: stagingDir)
+    }
+
+    private func cleanupTTSStaging(for entry: TTSModelCatalogEntry) {
+        let stagingDir = ttsModelsRootURL.appendingPathComponent(".\(entry.id).staging", isDirectory: true)
         try? FileManager.default.removeItem(at: stagingDir)
     }
 
