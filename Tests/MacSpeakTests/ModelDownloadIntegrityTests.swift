@@ -47,7 +47,7 @@ struct ModelDownloadIntegrityTests {
         }
     }
 
-    @Test("SherpaOnnxRuntime loads bootstrapped macOS dylib and reports version")
+    @Test("SherpaOnnxRuntime loads bootstrapped macOS dylib and reports version and TTS support")
     func sherpaRuntimeLoads() {
         let vendorLib = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent(".vendor/sherpa-onnx/lib/libsherpa-onnx-c-api.dylib")
@@ -55,6 +55,7 @@ struct ModelDownloadIntegrityTests {
             let version = SherpaOnnxRuntime.shared.version()
             #expect(version != nil)
             #expect(version?.hasPrefix("2.") == true)
+            #expect(SherpaOnnxRuntime.shared.supportsTTS() == true)
         }
     }
 

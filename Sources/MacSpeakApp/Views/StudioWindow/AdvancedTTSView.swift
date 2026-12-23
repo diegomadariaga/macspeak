@@ -38,12 +38,13 @@ struct AdvancedTTSView: View {
                             .font(.title3.weight(.semibold))
                         Spacer()
                         Picker("", selection: $coordinator.settings.ttsEngine) {
-                            Text(coordinator.t("macOS (Local)", en: "macOS (Local)")).tag(TTSEngine.appleNative)
-                            Text("Gemini TTS").tag(TTSEngine.gemini)
+                            Text(coordinator.t("macOS", en: "macOS")).tag(TTSEngine.appleNative)
+                            Text(coordinator.t("Local (HF)", en: "Local (HF)")).tag(TTSEngine.sherpaOnnx)
+                            Text("Gemini").tag(TTSEngine.gemini)
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 220)
+                        .frame(width: 260)
                     }
 
                     HStack {
@@ -102,6 +103,8 @@ struct AdvancedTTSView: View {
                             )
                             .textFieldStyle(.roundedBorder)
                         }
+                    } else if coordinator.settings.ttsEngine == .sherpaOnnx {
+                        localHFControls
                     } else {
                         HStack(spacing: 10) {
                             Image(systemName: "desktopcomputer")
@@ -248,6 +251,8 @@ struct AdvancedTTSView: View {
                             }
                         }
                         .listStyle(.inset)
+                    } else if coordinator.settings.ttsEngine == .sherpaOnnx {
+                        localHFVoiceAndModelsPanel
                     } else {
                         HStack {
                             Text(coordinator.t("Voces de macOS (\(coordinator.systemVoices.count))", en: "macOS Voices (\(coordinator.systemVoices.count))"))
@@ -314,7 +319,255 @@ struct AdvancedTTSView: View {
                     }
                 }
                 .padding(12)
-                .frame(minWidth: 230, idealWidth: 260, maxWidth: 320)
+                .frame(
+                    minWidth: coordinator.settings.ttsEngine == .sherpaOnnx ? 300 : 230,
+                    idealWidth: coordinator.settings.ttsEngine == .sherpaOnnx ? 340 : 260,
+                    maxWidth: coordinator.settings.ttsEngine == .sherpaOnnx ? 420 : 320
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var localHFControls: some View {
+        let model = coordinator.activeLocalTTSModel
+        VStack(alignment: .leading, spacing: 8) {
+            if !coordinator.sherpaTTSSupported {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(
+                        coordinator.t(
+                            "libsherpa-onnx-c-api.dylib no incluye símbolos TTS. Ejecuta ./scripts/setup_sherpa.sh --force y recompila.",
+                            en: "libsherpa-onnx-c-api.dylib is missing TTS symbols. Run ./scripts/setup_sherpa.sh --force and rebuild."
+                        )
+                    )
+                    .font(.caption)
+                    Spacer()
+                }
+                .padding(10)
+                .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            }
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(coordinator.t("Modelo activo (Hugging Face)", en: "Active Model (Hugging Face)"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(model.displayName)
+                        .font(.callout.weight(.medium))
+                }
+
+                Spacer()
+
+                if model.supportedLanguageOptions.count > 1 {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(coordinator.t("Idioma de síntesis", en: "Speech Language"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Picker("", selection: $coordinator.settings.localTTSLanguageCode) {
+                            ForEach(model.supportedLanguageOptions) { lang in
+                                Text(coordinator.t(lang.nameES, en: lang.nameEN)).tag(lang.code)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 150)
+                    }
+                }
+
+                Button(coordinator.t("Liberar RAM", en: "Unload RAM")) {
+                    Task { await coordinator.ttsCoordinator.unloadLocalModelNow() }
+                }
+                .controlSize(.small)
+            }
+            .padding(10)
+            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    @ViewBuilder
+    private var localHFVoiceAndModelsPanel: some View {
+        let activeModel = coordinator.activeLocalTTSModel
+        let activeInstalled = coordinator.modelDownloadManager.isTTSInstalled(activeModel)
+
+        VStack(alignment: .leading, spacing: 10) {
+            Text(coordinator.t("Modelos Libres (Hugging Face)", en: "Open Models (Hugging Face)"))
+                .font(.headline)
+
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(CuratedTTSModelCatalog.entries) { entry in
+                        localTTSModelCard(entry)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .frame(maxHeight: 280)
+
+            Divider()
+
+            HStack {
+                Text(coordinator.t("Voces de \(activeModel.displayName)", en: "Voices for \(activeModel.displayName)"))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+            }
+
+            List(activeModel.voices) { voice in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(voice.name)
+                            .font(.body.weight(coordinator.settings.localTTSVoiceID == voice.id ? .semibold : .regular))
+                        Text(coordinator.t(voice.detailES, en: voice.detailEN))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if coordinator.settings.localTTSVoiceID == voice.id {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.tint)
+                    }
+                    Button {
+                        coordinator.settings.localTTSVoiceID = voice.id
+                        coordinator.previewLocalTTSVoice(voice, model: activeModel)
+                    } label: {
+                        Image(systemName: "play.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!activeInstalled || !coordinator.sherpaTTSSupported)
+                    .help(coordinator.t("Probar voz", en: "Preview voice"))
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    coordinator.settings.localTTSVoiceID = voice.id
+                }
+            }
+            .listStyle(.inset)
+        }
+    }
+
+    @ViewBuilder
+    private func localTTSModelCard(_ entry: TTSModelCatalogEntry) -> some View {
+        let isActive = coordinator.settings.activeLocalTTSModelID == entry.id
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.displayName)
+                        .font(.subheadline.weight(.semibold))
+                    Text(coordinator.t(entry.summaryES, en: entry.summaryEN))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if isActive {
+                    Text(coordinator.t("Activo", en: "Active"))
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(.tint.opacity(0.18), in: Capsule())
+                        .foregroundStyle(.tint)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Label(entry.languages.prefix(3).joined(separator: ", "), systemImage: "globe")
+                Label("\(entry.diskSizeMB) MB", systemImage: "internaldrive")
+                Label("~\(entry.estimatedRAMMB) MB RAM", systemImage: "memorychip")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+
+            HStack {
+                Text("\(entry.sampleRate / 1000) kHz · \(entry.voices.count) \(coordinator.t("voces", en: "voices"))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                localTTSModelActionView(entry: entry, isActive: isActive)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(isActive ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.08))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isActive ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func localTTSModelActionView(entry: TTSModelCatalogEntry, isActive: Bool) -> some View {
+        let state = coordinator.modelDownloadManager.ttsState(for: entry)
+        switch state {
+        case .builtIn:
+            Button(isActive ? coordinator.t("En uso", en: "In Use") : coordinator.t("Activar", en: "Activate")) {
+                coordinator.activateLocalTTSModel(entry)
+            }
+            .controlSize(.small)
+            .disabled(isActive)
+
+        case .notInstalled:
+            Button {
+                coordinator.downloadTTSModel(entry)
+            } label: {
+                Label(coordinator.t("Descargar", en: "Download"), systemImage: "arrow.down.circle")
+            }
+            .controlSize(.small)
+
+        case .downloading(let progress, let downloaded, let total):
+            HStack(spacing: 6) {
+                ProgressView(value: progress)
+                    .frame(width: 64)
+                Text("\(Int(progress * 100))% (\(ByteCountFormatter.string(fromByteCount: downloaded, countStyle: .file))/\(ByteCountFormatter.string(fromByteCount: total, countStyle: .file)))")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Button {
+                    coordinator.modelDownloadManager.cancelTTSDownload(for: entry)
+                } label: {
+                    Image(systemName: "xmark.circle")
+                }
+                .buttonStyle(.borderless)
+            }
+
+        case .validating:
+            HStack(spacing: 4) {
+                ProgressView().controlSize(.mini)
+                Text(coordinator.t("Validando…", en: "Validating…"))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+        case .installed(let diskBytes):
+            HStack(spacing: 6) {
+                Text(ByteCountFormatter.string(fromByteCount: diskBytes, countStyle: .file))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Button(isActive ? coordinator.t("En uso", en: "In Use") : coordinator.t("Activar", en: "Activate")) {
+                    coordinator.activateLocalTTSModel(entry)
+                }
+                .controlSize(.small)
+                .disabled(isActive)
+
+                Button(role: .destructive) {
+                    coordinator.deleteTTSModel(entry)
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+                .help(coordinator.t("Eliminar modelo del disco", en: "Delete model from disk"))
+            }
+
+        case .failed(let message):
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help(message)
+                Button(coordinator.t("Reintentar", en: "Retry")) {
+                    coordinator.downloadTTSModel(entry)
+                }
+                .controlSize(.small)
             }
         }
     }

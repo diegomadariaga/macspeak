@@ -19,6 +19,8 @@ public final class TTSCoordinator {
     private let accumulator = PCMBufferAccumulator()
     private var synthesisTask: Task<Void, Never>?
     private var progressTask: Task<Void, Never>?
+    private var unloadTimerTask: Task<Void, Never>?
+    private var unloadPolicy: ModelUnloadPolicy = .fiveMinutes
 
     public init(
         providers: [TTSEngine: any TTSProvider] = [
@@ -34,6 +36,7 @@ public final class TTSCoordinator {
             self.currentTime = self.totalDuration
             self.state = .idle
             self.stopProgressTimer()
+            self.scheduleLocalModelUnloadIfNeeded()
         }
     }
 
@@ -58,12 +61,27 @@ public final class TTSCoordinator {
         player.setOutputDeviceUID(uid)
     }
 
+    public func setModelUnloadPolicy(_ policy: ModelUnloadPolicy) {
+        unloadPolicy = policy
+    }
+
+    public func unloadLocalModelNow() async {
+        unloadTimerTask?.cancel()
+        unloadTimerTask = nil
+        if let unloadable = providers[.sherpaOnnx] as? any UnloadableTTSProvider {
+            await unloadable.unload()
+        }
+    }
+
     public func speak(_ request: TTSRequest, rate: Float) {
         let trimmed = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             state = .error(TTSError.emptyText.localizedDescription)
             return
         }
+
+        unloadTimerTask?.cancel()
+        unloadTimerTask = nil
 
         // Instant replay from memory cache if the exact request was already synthesized
         if let last = lastSynthesizedRequest, last == request, !accumulator.isEmpty {
@@ -80,8 +98,15 @@ public final class TTSCoordinator {
         player.playbackRate = rate
         state = .synthesizing
 
+        let initialSampleRate: Double
+        if request.engine == .sherpaOnnx, let entry = CuratedTTSModelCatalog.entry(id: request.modelID) {
+            initialSampleRate = Double(entry.sampleRate)
+        } else {
+            initialSampleRate = 24_000
+        }
+
         do {
-            try player.prepareForNewStream(sampleRate: 24_000, channels: 1)
+            try player.prepareForNewStream(sampleRate: initialSampleRate, channels: 1)
         } catch {
             state = .error(error.localizedDescription)
             return
@@ -207,5 +232,20 @@ public final class TTSCoordinator {
     private func stopProgressTimer() {
         progressTask?.cancel()
         progressTask = nil
+    }
+
+    private func scheduleLocalModelUnloadIfNeeded() {
+        guard lastSynthesizedRequest?.engine == .sherpaOnnx,
+              let delay = unloadPolicy.seconds else {
+            return
+        }
+        unloadTimerTask?.cancel()
+        unloadTimerTask = Task { [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+            }
+            guard !Task.isCancelled, let self, self.state == .idle else { return }
+            await self.unloadLocalModelNow()
+        }
     }
 }

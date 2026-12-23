@@ -70,6 +70,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     // TTS preferences (never stores API key — API key lives strictly in Keychain)
     public var ttsEngine: TTSEngine
     public var appleTTSVoiceID: String
+    public var activeLocalTTSModelID: String
+    public var localTTSVoiceID: String
+    public var localTTSLanguageCode: String
     public var ttsModelID: String
     public var ttsVoiceID: String
     public var ttsStylePreset: TTSStylePreset
@@ -101,6 +104,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         defaultPopoverMode: PopoverMode = .dictation,
         ttsEngine: TTSEngine = .appleNative,
         appleTTSVoiceID: String = "",
+        activeLocalTTSModelID: String = "supertonic-3-multilingual-int8",
+        localTTSVoiceID: String = "0",
+        localTTSLanguageCode: String = "es",
         ttsModelID: String = "gemini-2.5-flash-preview-tts",
         ttsVoiceID: String = "Kore",
         ttsStylePreset: TTSStylePreset = .natural,
@@ -123,6 +129,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.defaultPopoverMode = defaultPopoverMode
         self.ttsEngine = ttsEngine
         self.appleTTSVoiceID = appleTTSVoiceID
+        self.activeLocalTTSModelID = activeLocalTTSModelID
+        self.localTTSVoiceID = localTTSVoiceID
+        self.localTTSLanguageCode = localTTSLanguageCode
         self.ttsModelID = ttsModelID
         self.ttsVoiceID = ttsVoiceID
         self.ttsStylePreset = ttsStylePreset
@@ -149,6 +158,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.defaultPopoverMode = try c.decodeIfPresent(PopoverMode.self, forKey: .defaultPopoverMode) ?? defaults.defaultPopoverMode
         self.ttsEngine = try c.decodeIfPresent(TTSEngine.self, forKey: .ttsEngine) ?? .gemini
         self.appleTTSVoiceID = try c.decodeIfPresent(String.self, forKey: .appleTTSVoiceID) ?? defaults.appleTTSVoiceID
+        self.activeLocalTTSModelID = try c.decodeIfPresent(String.self, forKey: .activeLocalTTSModelID) ?? defaults.activeLocalTTSModelID
+        self.localTTSVoiceID = try c.decodeIfPresent(String.self, forKey: .localTTSVoiceID) ?? defaults.localTTSVoiceID
+        self.localTTSLanguageCode = try c.decodeIfPresent(String.self, forKey: .localTTSLanguageCode) ?? defaults.localTTSLanguageCode
         self.ttsModelID = try c.decodeIfPresent(String.self, forKey: .ttsModelID) ?? defaults.ttsModelID
         self.ttsVoiceID = try c.decodeIfPresent(String.self, forKey: .ttsVoiceID) ?? defaults.ttsVoiceID
         self.ttsStylePreset = try c.decodeIfPresent(TTSStylePreset.self, forKey: .ttsStylePreset) ?? defaults.ttsStylePreset

@@ -8,8 +8,9 @@ struct QuickTTSView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("", selection: $coordinator.settings.ttsEngine) {
-                Text(coordinator.t("macOS (Local)", en: "macOS (Local)")).tag(TTSEngine.appleNative)
-                Text("Gemini TTS").tag(TTSEngine.gemini)
+                Text(coordinator.t("macOS", en: "macOS")).tag(TTSEngine.appleNative)
+                Text(coordinator.t("Local (HF)", en: "Local (HF)")).tag(TTSEngine.sherpaOnnx)
+                Text("Gemini").tag(TTSEngine.gemini)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -29,6 +30,31 @@ struct QuickTTSView: View {
                 }
                 .padding(8)
                 .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            } else if coordinator.settings.ttsEngine == .sherpaOnnx && !coordinator.sherpaTTSSupported {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(coordinator.t("Falta el runtime sherpa-onnx con soporte TTS.", en: "sherpa-onnx runtime with TTS support is missing."))
+                        .font(.caption)
+                    Spacer()
+                }
+                .padding(8)
+                .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            } else if coordinator.settings.ttsEngine == .sherpaOnnx && !coordinator.modelDownloadManager.isTTSInstalled(coordinator.activeLocalTTSModel) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundStyle(.blue)
+                    Text(coordinator.t("Descarga \(coordinator.activeLocalTTSModel.displayName) en Estudio.", en: "Download \(coordinator.activeLocalTTSModel.displayName) in Studio."))
+                        .font(.caption)
+                        .lineLimit(2)
+                    Spacer()
+                    Button(coordinator.t("Abrir", en: "Open")) {
+                        coordinator.openStudio(.tts)
+                    }
+                    .controlSize(.mini)
+                }
+                .padding(8)
+                .background(.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
 
             HStack {

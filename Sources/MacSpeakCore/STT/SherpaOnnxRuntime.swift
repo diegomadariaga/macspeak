@@ -17,6 +17,11 @@ public final class SherpaOnnxRuntime: @unchecked Sendable {
         (try? ensureLoaded()) != nil
     }
 
+    public func supportsTTS() -> Bool {
+        guard let lib = try? ensureLoaded() else { return false }
+        return dlsym(lib, "SherpaOnnxCreateOfflineTts") != nil
+    }
+
     public func version() -> String? {
         guard let fn: @convention(c) () -> UnsafePointer<CChar>? = try? resolveSymbol("SherpaOnnxGetVersionStr"),
               let cStr = fn() else {
