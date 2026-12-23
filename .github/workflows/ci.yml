@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+      - ".gitignore"
+      - ".release-please-manifest.json"
+      - "release-please-config.json"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Build & Test (macOS 26)
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Bootstrap sherpa-onnx macOS runtime
+        run: ./scripts/setup_sherpa.sh
+
+      - name: Run tests
+        run: ./scripts/run_tests.sh
+
+      - name: Build MacSpeak.app
+        run: ./scripts/build_app.sh

@@ -1,0 +1,20 @@
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Build outputs
+build/
+dist/
+.vendor/
+
+# Xcode
+xcuserdata/
+*.xcworkspace
+*.xcodeproj
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
