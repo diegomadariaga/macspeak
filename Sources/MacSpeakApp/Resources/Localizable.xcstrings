@@ -1,0 +1,34 @@
+{
+  "sourceLanguage" : "es",
+  "strings" : {
+    "app.name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "MacSpeak" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "MacSpeak" } }
+      }
+    },
+    "mode.dictation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Dictation" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Dictado" } }
+      }
+    },
+    "mode.tts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Text to Speech" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Texto a Audio" } }
+      }
+    },
+    "studio.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open Studio" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Abrir Estudio" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
