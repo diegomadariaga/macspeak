@@ -14,17 +14,20 @@ public final class TTSCoordinator {
 
     public var onStateChanged: ((TTSPlaybackState) -> Void)?
 
-    private let provider: any TTSProvider
+    private let providers: [TTSEngine: any TTSProvider]
     private let player: AudioStreamPlayer
     private let accumulator = PCMBufferAccumulator()
     private var synthesisTask: Task<Void, Never>?
     private var progressTask: Task<Void, Never>?
 
     public init(
-        provider: any TTSProvider = GeminiTTSProvider(),
+        providers: [TTSEngine: any TTSProvider] = [
+            .gemini: GeminiTTSProvider(),
+            .appleNative: AppleTTSProvider()
+        ],
         player: AudioStreamPlayer = AudioStreamPlayer()
     ) {
-        self.provider = provider
+        self.providers = providers
         self.player = player
         self.player.onPlaybackFinished = { [weak self] in
             guard let self else { return }
@@ -32,6 +35,19 @@ public final class TTSCoordinator {
             self.state = .idle
             self.stopProgressTimer()
         }
+    }
+
+    public convenience init(
+        provider: any TTSProvider,
+        player: AudioStreamPlayer = AudioStreamPlayer()
+    ) {
+        self.init(
+            providers: [
+                .gemini: provider,
+                .appleNative: AppleTTSProvider()
+            ],
+            player: player
+        )
     }
 
     public func setPlaybackRate(_ rate: Float) {
@@ -68,6 +84,11 @@ public final class TTSCoordinator {
             try player.prepareForNewStream(sampleRate: 24_000, channels: 1)
         } catch {
             state = .error(error.localizedDescription)
+            return
+        }
+
+        guard let provider = providers[request.engine] else {
+            state = .error("Motor TTS no disponible: \(request.engine.rawValue)")
             return
         }
 
@@ -146,7 +167,8 @@ public final class TTSCoordinator {
         )
     }
 
-    public func validateCredentials(modelID: String) async throws {
+    public func validateCredentials(modelID: String, engine: TTSEngine = .gemini) async throws {
+        guard let provider = providers[engine] else { return }
         try await provider.validateCredentials(modelID: modelID)
     }
 

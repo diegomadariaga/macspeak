@@ -19,67 +19,109 @@ struct AdvancedTTSView: View {
         }
     }
 
+    private var filteredSystemVoices: [SystemVoice] {
+        let q = voiceSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return coordinator.systemVoices }
+        return coordinator.systemVoices.filter {
+            $0.name.localizedCaseInsensitiveContains(q)
+                || $0.language.localizedCaseInsensitiveContains(q)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HSplitView {
-                // Left: Editor + Expressive Direction + Player
+                // Left: Editor + Engine Controls + Player
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text(coordinator.t("Estudio de Texto a Audio", en: "Text to Speech Studio"))
                             .font(.title3.weight(.semibold))
                         Spacer()
+                        Picker("", selection: $coordinator.settings.ttsEngine) {
+                            Text(coordinator.t("macOS (Local)", en: "macOS (Local)")).tag(TTSEngine.appleNative)
+                            Text("Gemini TTS").tag(TTSEngine.gemini)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 220)
+                    }
+
+                    HStack {
                         let chunks = TextChunker.chunk(coordinator.ttsText).count
                         Text("\(coordinator.ttsText.count) \(coordinator.t("caracteres", en: "chars")) · \(chunks) \(coordinator.t("bloque(s)", en: "chunk(s)"))")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                        Spacer()
                     }
 
-                    // Model & quick tone controls
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(coordinator.t("Modelo Gemini TTS", en: "Gemini TTS Model"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            HStack(spacing: 6) {
-                                Menu {
-                                    ForEach(GeminiVoiceCatalog.defaultModels) { model in
-                                        Button("\(model.displayName) (\(model.id))") {
-                                            coordinator.settings.ttsModelID = model.id
+                    if coordinator.settings.ttsEngine == .gemini {
+                        // Model & quick tone controls
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(coordinator.t("Modelo Gemini TTS", en: "Gemini TTS Model"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 6) {
+                                    Menu {
+                                        ForEach(GeminiVoiceCatalog.defaultModels) { model in
+                                            Button("\(model.displayName) (\(model.id))") {
+                                                coordinator.settings.ttsModelID = model.id
+                                            }
                                         }
+                                    } label: {
+                                        Image(systemName: "chevron.down.circle")
                                     }
-                                } label: {
-                                    Image(systemName: "chevron.down.circle")
-                                }
-                                .menuStyle(.borderlessButton)
-                                .fixedSize()
+                                    .menuStyle(.borderlessButton)
+                                    .fixedSize()
 
-                                TextField("gemini-2.5-flash-preview-tts", text: $coordinator.settings.ttsModelID)
-                                    .textFieldStyle(.roundedBorder)
+                                    TextField("gemini-2.5-flash-preview-tts", text: $coordinator.settings.ttsModelID)
+                                        .textFieldStyle(.roundedBorder)
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(coordinator.t("Perfil de tono", en: "Tone Preset"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Picker("", selection: $coordinator.settings.ttsStylePreset) {
+                                    ForEach(TTSStylePreset.allCases) { preset in
+                                        Text(presetLabel(preset)).tag(preset)
+                                    }
+                                }
+                                .labelsHidden()
                             }
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(coordinator.t("Perfil de tono", en: "Tone Preset"))
+                            Text(coordinator.t("Instrucción expresiva libre (entonación, emoción, ritmo o acento)", en: "Natural-language style direction (emotion, pacing, accent)"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Picker("", selection: $coordinator.settings.ttsStylePreset) {
-                                ForEach(TTSStylePreset.allCases) { preset in
-                                    Text(presetLabel(preset)).tag(preset)
-                                }
-                            }
-                            .labelsHidden()
+                            TextField(
+                                coordinator.t("Ej.: Lee como un narrador de podcast cálido, haciendo pausas breves…", en: "e.g., Read like a warm podcast host with brief thoughtful pauses…"),
+                                text: $coordinator.settings.ttsCustomStyleInstruction
+                            )
+                            .textFieldStyle(.roundedBorder)
                         }
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(coordinator.t("Instrucción expresiva libre (entonación, emoción, ritmo o acento)", en: "Natural-language style direction (emotion, pacing, accent)"))
+                    } else {
+                        HStack(spacing: 10) {
+                            Image(systemName: "desktopcomputer")
+                                .foregroundStyle(.secondary)
+                            Text(
+                                coordinator.t(
+                                    "Motor nativo de macOS (AVSpeechSynthesizer): 100% local, sin conexión ni API Key. Puedes descargar voces Mejoradas o Premium en Ajustes de macOS.",
+                                    en: "Native macOS engine (AVSpeechSynthesizer): 100% local, offline, no API Key. Download Enhanced or Premium voices in macOS Settings."
+                                )
+                            )
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        TextField(
-                            coordinator.t("Ej.: Lee como un narrador de podcast cálido, haciendo pausas breves…", en: "e.g., Read like a warm podcast host with brief thoughtful pauses…"),
-                            text: $coordinator.settings.ttsCustomStyleInstruction
-                        )
-                        .textFieldStyle(.roundedBorder)
+                            Spacer()
+                            Button(coordinator.t("Voces de macOS…", en: "macOS Voices…")) {
+                                coordinator.openSpokenContentSettings()
+                            }
+                            .controlSize(.small)
+                        }
+                        .padding(10)
+                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
                     }
 
                     TextEditor(text: $coordinator.ttsText)
@@ -131,7 +173,7 @@ struct AdvancedTTSView: View {
                                 )
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(coordinator.ttsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !coordinator.hasGeminiAPIKey)
+                            .disabled(coordinator.ttsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !coordinator.canSynthesizeCurrentEngine)
 
                             Button {
                                 coordinator.ttsCoordinator.cancelAndStop()
@@ -167,44 +209,109 @@ struct AdvancedTTSView: View {
                 .padding(16)
                 .frame(minWidth: 420)
 
-                // Right: 30-voice Gemini catalog
+                // Right: Voice Catalog (macOS System or Gemini)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(coordinator.t("Catálogo de Voces (30)", en: "Voice Catalog (30)"))
-                        .font(.headline)
+                    if coordinator.settings.ttsEngine == .gemini {
+                        Text(coordinator.t("Catálogo de Voces (30)", en: "Voice Catalog (30)"))
+                            .font(.headline)
 
-                    TextField(coordinator.t("Buscar voz o estilo…", en: "Search voice or style…"), text: $voiceSearch)
-                        .textFieldStyle(.roundedBorder)
+                        TextField(coordinator.t("Buscar voz o estilo…", en: "Search voice or style…"), text: $voiceSearch)
+                            .textFieldStyle(.roundedBorder)
 
-                    List(filteredVoices) { voice in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(voice.name)
-                                    .font(.body.weight(coordinator.settings.ttsVoiceID == voice.name ? .semibold : .regular))
-                                Text(coordinator.t(voice.characteristicES, en: voice.characteristic))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                        List(filteredVoices) { voice in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(voice.name)
+                                        .font(.body.weight(coordinator.settings.ttsVoiceID == voice.name ? .semibold : .regular))
+                                    Text(coordinator.t(voice.characteristicES, en: voice.characteristic))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if coordinator.settings.ttsVoiceID == voice.name {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.tint)
+                                }
+                                Button {
+                                    coordinator.settings.ttsVoiceID = voice.name
+                                    coordinator.previewVoice(voice)
+                                } label: {
+                                    Image(systemName: "play.circle")
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(!coordinator.hasGeminiAPIKey)
+                                .help(coordinator.t("Probar voz", en: "Preview voice"))
                             }
-                            Spacer()
-                            if coordinator.settings.ttsVoiceID == voice.name {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.tint)
-                            }
-                            Button {
+                            .contentShape(Rectangle())
+                            .onTapGesture {
                                 coordinator.settings.ttsVoiceID = voice.name
-                                coordinator.previewVoice(voice)
+                            }
+                        }
+                        .listStyle(.inset)
+                    } else {
+                        HStack {
+                            Text(coordinator.t("Voces de macOS (\(coordinator.systemVoices.count))", en: "macOS Voices (\(coordinator.systemVoices.count))"))
+                                .font(.headline)
+                            Spacer()
+                            Button {
+                                coordinator.refreshSystemVoices()
                             } label: {
-                                Image(systemName: "play.circle")
+                                Image(systemName: "arrow.clockwise")
                             }
                             .buttonStyle(.borderless)
-                            .disabled(!coordinator.hasGeminiAPIKey)
-                            .help(coordinator.t("Probar voz", en: "Preview voice"))
+                            .help(coordinator.t("Actualizar lista de voces", en: "Refresh voice list"))
                         }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            coordinator.settings.ttsVoiceID = voice.name
+
+                        TextField(coordinator.t("Buscar voz o idioma (ej. es, en)…", en: "Search voice or language (e.g. es, en)…"), text: $voiceSearch)
+                            .textFieldStyle(.roundedBorder)
+
+                        List(filteredSystemVoices) { voice in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 5) {
+                                        Text(voice.name)
+                                            .font(.body.weight(coordinator.settings.appleTTSVoiceID == voice.id ? .semibold : .regular))
+                                        if voice.quality == .premium {
+                                            Text("Premium")
+                                                .font(.caption2.weight(.semibold))
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(.blue.opacity(0.15), in: Capsule())
+                                                .foregroundStyle(.blue)
+                                        } else if voice.quality == .enhanced {
+                                            Text(coordinator.t("Mejorada", en: "Enhanced"))
+                                                .font(.caption2.weight(.semibold))
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(.green.opacity(0.15), in: Capsule())
+                                                .foregroundStyle(.green)
+                                        }
+                                    }
+                                    Text(voice.language)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if coordinator.settings.appleTTSVoiceID == voice.id {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.tint)
+                                }
+                                Button {
+                                    coordinator.settings.appleTTSVoiceID = voice.id
+                                    coordinator.previewSystemVoice(voice)
+                                } label: {
+                                    Image(systemName: "play.circle")
+                                }
+                                .buttonStyle(.borderless)
+                                .help(coordinator.t("Probar voz", en: "Preview voice"))
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                coordinator.settings.appleTTSVoiceID = voice.id
+                            }
                         }
+                        .listStyle(.inset)
                     }
-                    .listStyle(.inset)
                 }
                 .padding(12)
                 .frame(minWidth: 230, idealWidth: 260, maxWidth: 320)
@@ -225,7 +332,8 @@ struct AdvancedTTSView: View {
 
     private func exportAudio(format: AudioExportFormat) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "MacSpeak-\(coordinator.settings.ttsVoiceID).\(format.fileExtension)"
+        let safeVoice = coordinator.activeVoiceDisplayName.replacingOccurrences(of: "/", with: "-")
+        panel.nameFieldStringValue = "MacSpeak-\(safeVoice).\(format.fileExtension)"
         panel.allowedContentTypes = format == .wav ? [.wav] : [.mpeg4Audio]
         panel.canCreateDirectories = true
 

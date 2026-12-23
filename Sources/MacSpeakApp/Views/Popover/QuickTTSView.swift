@@ -7,7 +7,15 @@ struct QuickTTSView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !coordinator.hasGeminiAPIKey {
+            Picker("", selection: $coordinator.settings.ttsEngine) {
+                Text(coordinator.t("macOS (Local)", en: "macOS (Local)")).tag(TTSEngine.appleNative)
+                Text("Gemini TTS").tag(TTSEngine.gemini)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+
+            if coordinator.settings.ttsEngine == .gemini && !coordinator.hasGeminiAPIKey {
                 HStack(spacing: 8) {
                     Image(systemName: "key.fill")
                         .foregroundStyle(.orange)
@@ -38,12 +46,13 @@ struct QuickTTSView: View {
                 }
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
-                .disabled(!coordinator.hasGeminiAPIKey)
+                .disabled(!coordinator.canSynthesizeCurrentEngine)
 
                 Spacer()
 
-                Text(coordinator.settings.ttsVoiceID)
+                Text(coordinator.activeVoiceDisplayName)
                     .font(.caption.weight(.medium))
+                    .lineLimit(1)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(.quaternary, in: Capsule())
@@ -98,7 +107,7 @@ struct QuickTTSView: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(coordinator.ttsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !coordinator.hasGeminiAPIKey)
+                    .disabled(coordinator.ttsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !coordinator.canSynthesizeCurrentEngine)
 
                     Button {
                         coordinator.ttsCoordinator.cancelAndStop()

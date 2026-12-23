@@ -38,6 +38,9 @@ public final class AudioStreamPlayer {
 
     public func prepareForNewStream(sampleRate: Double = 24_000, channels: Int = 1) throws {
         stop()
+        if isGraphConfigured && (sampleRate != currentSampleRate || channels != currentChannels) {
+            teardownEngine()
+        }
         currentSampleRate = sampleRate
         currentChannels = channels
         streamCompleted = false
@@ -48,6 +51,9 @@ public final class AudioStreamPlayer {
 
     public func enqueuePCM(_ chunk: PCMChunk) throws {
         if !isGraphConfigured || chunk.sampleRate != currentSampleRate || chunk.channels != currentChannels {
+            if isGraphConfigured {
+                teardownEngine()
+            }
             currentSampleRate = chunk.sampleRate
             currentChannels = chunk.channels
             try configureEngineIfNeeded(sampleRate: chunk.sampleRate, channels: chunk.channels)
@@ -85,6 +91,9 @@ public final class AudioStreamPlayer {
 
     public func playFullPCM(data: Data, sampleRate: Double, channels: Int, startingAt offset: TimeInterval) throws {
         stop()
+        if isGraphConfigured && (sampleRate != currentSampleRate || channels != currentChannels) {
+            teardownEngine()
+        }
         currentSampleRate = sampleRate
         currentChannels = channels
         playbackOffsetSeconds = offset

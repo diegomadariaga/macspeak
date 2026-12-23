@@ -30,6 +30,7 @@ public final class AppCoordinator {
     public var ttsText: String = ""
     public var inputDevices: [AudioDeviceInfo] = []
     public var outputDevices: [AudioDeviceInfo] = []
+    public var systemVoices: [SystemVoice] = []
 
     // Live states for status bar indicator
     public var ttsState: TTSPlaybackState = .idle {
@@ -65,7 +66,12 @@ public final class AppCoordinator {
         self.permissions = permissionsManager.snapshot()
         let dlManager = ModelDownloadManager()
         self.modelDownloadManager = dlManager
-        self.ttsCoordinator = TTSCoordinator(provider: GeminiTTSProvider(secretStore: secretStore))
+        self.ttsCoordinator = TTSCoordinator(
+            providers: [
+                .gemini: GeminiTTSProvider(secretStore: secretStore),
+                .appleNative: AppleTTSProvider()
+            ]
+        )
         let sherpaProvider = SherpaOnnxProvider(sileroVADURLProvider: { dlManager.sileroVADURL })
         let whisperProvider = WhisperKitProvider(
             downloadBaseProvider: { dlManager.whisperKitRootURL },
@@ -95,6 +101,7 @@ public final class AppCoordinator {
         }
         refreshAPIKeyStatus()
         refreshAudioDevices()
+        refreshSystemVoices()
     }
 
     public var activeSTTModel: ModelCatalogEntry {
@@ -142,11 +149,43 @@ public final class AppCoordinator {
         outputDevices = AudioDeviceManager.outputDevices()
     }
 
+    public func refreshSystemVoices() {
+        systemVoices = AppleTTSProvider.availableVoices()
+        if settings.appleTTSVoiceID.isEmpty, let preferred = systemVoices.first {
+            settings.appleTTSVoiceID = preferred.id
+        }
+    }
+
+    public var canSynthesizeCurrentEngine: Bool {
+        switch settings.ttsEngine {
+        case .appleNative:
+            return true
+        case .gemini:
+            return hasGeminiAPIKey
+        }
+    }
+
+    public var activeVoiceDisplayName: String {
+        switch settings.ttsEngine {
+        case .appleNative:
+            if let match = systemVoices.first(where: { $0.id == settings.appleTTSVoiceID }) {
+                return match.name
+            }
+            return t("Voz de macOS", en: "macOS Voice")
+        case .gemini:
+            return settings.ttsVoiceID
+        }
+    }
+
     public func currentTTSRequest(textOverride: String? = nil) -> TTSRequest {
-        TTSRequest(
+        let voiceID = settings.ttsEngine == .appleNative
+            ? settings.appleTTSVoiceID
+            : settings.ttsVoiceID
+        return TTSRequest(
+            engine: settings.ttsEngine,
             text: textOverride ?? ttsText,
             modelID: settings.ttsModelID,
-            voiceID: settings.ttsVoiceID,
+            voiceID: voiceID,
             stylePreset: settings.ttsStylePreset,
             customStyleInstruction: settings.ttsCustomStyleInstruction
         )
@@ -174,6 +213,7 @@ public final class AppCoordinator {
             en: "Hello, I'm \(voice.name), a voice available in MacSpeak."
         )
         let req = TTSRequest(
+            engine: .gemini,
             text: sample,
             modelID: settings.ttsModelID,
             voiceID: voice.name,
@@ -182,6 +222,27 @@ public final class AppCoordinator {
         )
         ttsCoordinator.setOutputDeviceUID(settings.preferredOutputDeviceUID)
         ttsCoordinator.speak(req, rate: settings.ttsPlaybackRate)
+    }
+
+    public func previewSystemVoice(_ voice: SystemVoice) {
+        let isSpanish = voice.language.lowercased().hasPrefix("es")
+        let sample = isSpanish
+            ? "Hola, soy \(voice.name), una voz nativa de macOS."
+            : "Hello, I'm \(voice.name), a native macOS voice."
+        let req = TTSRequest(
+            engine: .appleNative,
+            text: sample,
+            modelID: "apple-native",
+            voiceID: voice.id
+        )
+        ttsCoordinator.setOutputDeviceUID(settings.preferredOutputDeviceUID)
+        ttsCoordinator.speak(req, rate: settings.ttsPlaybackRate)
+    }
+
+    public func openSpokenContentSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     public func t(_ spanish: String, en english: String) -> String {

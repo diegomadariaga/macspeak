@@ -1,5 +1,36 @@
 import Foundation
 
+public enum TTSEngine: String, Codable, CaseIterable, Sendable, Identifiable {
+    case appleNative = "apple-native"
+    case gemini = "gemini"
+
+    public var id: String { rawValue }
+}
+
+public enum SystemVoiceQuality: Int, Codable, Comparable, Sendable {
+    case `default` = 1
+    case enhanced = 2
+    case premium = 3
+
+    public static func < (lhs: SystemVoiceQuality, rhs: SystemVoiceQuality) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+public struct SystemVoice: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let language: String
+    public let quality: SystemVoiceQuality
+
+    public init(id: String, name: String, language: String, quality: SystemVoiceQuality) {
+        self.id = id
+        self.name = name
+        self.language = language
+        self.quality = quality
+    }
+}
+
 public enum TTSStylePreset: String, Codable, CaseIterable, Sendable, Identifiable {
     case natural
     case news
@@ -43,6 +74,7 @@ public struct GeminiVoice: Identifiable, Hashable, Sendable {
 }
 
 public struct TTSRequest: Sendable, Equatable {
+    public let engine: TTSEngine
     public let text: String
     public let modelID: String
     public let voiceID: String
@@ -50,12 +82,14 @@ public struct TTSRequest: Sendable, Equatable {
     public let customStyleInstruction: String
 
     public init(
+        engine: TTSEngine = .gemini,
         text: String,
-        modelID: String,
+        modelID: String = "gemini-2.5-flash-preview-tts",
         voiceID: String,
         stylePreset: TTSStylePreset = .natural,
         customStyleInstruction: String = ""
     ) {
+        self.engine = engine
         self.text = text
         self.modelID = modelID
         self.voiceID = voiceID

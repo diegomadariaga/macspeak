@@ -68,6 +68,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var defaultPopoverMode: PopoverMode
 
     // TTS preferences (never stores API key — API key lives strictly in Keychain)
+    public var ttsEngine: TTSEngine
+    public var appleTTSVoiceID: String
     public var ttsModelID: String
     public var ttsVoiceID: String
     public var ttsStylePreset: TTSStylePreset
@@ -97,6 +99,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public init(
         uiLanguage: AppLanguage = .system,
         defaultPopoverMode: PopoverMode = .dictation,
+        ttsEngine: TTSEngine = .appleNative,
+        appleTTSVoiceID: String = "",
         ttsModelID: String = "gemini-2.5-flash-preview-tts",
         ttsVoiceID: String = "Kore",
         ttsStylePreset: TTSStylePreset = .natural,
@@ -117,6 +121,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     ) {
         self.uiLanguage = uiLanguage
         self.defaultPopoverMode = defaultPopoverMode
+        self.ttsEngine = ttsEngine
+        self.appleTTSVoiceID = appleTTSVoiceID
         self.ttsModelID = ttsModelID
         self.ttsVoiceID = ttsVoiceID
         self.ttsStylePreset = ttsStylePreset
@@ -134,6 +140,32 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.dictationHotKey = dictationHotKey
         self.readClipboardHotKey = readClipboardHotKey
         self.autoCheckForUpdates = autoCheckForUpdates
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = AppSettings()
+        self.uiLanguage = try c.decodeIfPresent(AppLanguage.self, forKey: .uiLanguage) ?? defaults.uiLanguage
+        self.defaultPopoverMode = try c.decodeIfPresent(PopoverMode.self, forKey: .defaultPopoverMode) ?? defaults.defaultPopoverMode
+        self.ttsEngine = try c.decodeIfPresent(TTSEngine.self, forKey: .ttsEngine) ?? .gemini
+        self.appleTTSVoiceID = try c.decodeIfPresent(String.self, forKey: .appleTTSVoiceID) ?? defaults.appleTTSVoiceID
+        self.ttsModelID = try c.decodeIfPresent(String.self, forKey: .ttsModelID) ?? defaults.ttsModelID
+        self.ttsVoiceID = try c.decodeIfPresent(String.self, forKey: .ttsVoiceID) ?? defaults.ttsVoiceID
+        self.ttsStylePreset = try c.decodeIfPresent(TTSStylePreset.self, forKey: .ttsStylePreset) ?? defaults.ttsStylePreset
+        self.ttsCustomStyleInstruction = try c.decodeIfPresent(String.self, forKey: .ttsCustomStyleInstruction) ?? defaults.ttsCustomStyleInstruction
+        self.ttsPlaybackRate = try c.decodeIfPresent(Float.self, forKey: .ttsPlaybackRate) ?? defaults.ttsPlaybackRate
+        self.activeSTTModelID = try c.decodeIfPresent(String.self, forKey: .activeSTTModelID) ?? defaults.activeSTTModelID
+        self.dictationLocaleIdentifier = try c.decodeIfPresent(String.self, forKey: .dictationLocaleIdentifier) ?? defaults.dictationLocaleIdentifier
+        self.autoCopyOnDictationFinish = try c.decodeIfPresent(Bool.self, forKey: .autoCopyOnDictationFinish) ?? defaults.autoCopyOnDictationFinish
+        self.autoPasteOnDictationFinish = try c.decodeIfPresent(Bool.self, forKey: .autoPasteOnDictationFinish) ?? defaults.autoPasteOnDictationFinish
+        self.showFloatingHUDOnHotKey = try c.decodeIfPresent(Bool.self, forKey: .showFloatingHUDOnHotKey) ?? defaults.showFloatingHUDOnHotKey
+        self.modelUnloadPolicy = try c.decodeIfPresent(ModelUnloadPolicy.self, forKey: .modelUnloadPolicy) ?? defaults.modelUnloadPolicy
+        self.preferredInputDeviceUID = try c.decodeIfPresent(String.self, forKey: .preferredInputDeviceUID) ?? defaults.preferredInputDeviceUID
+        self.preferredOutputDeviceUID = try c.decodeIfPresent(String.self, forKey: .preferredOutputDeviceUID) ?? defaults.preferredOutputDeviceUID
+        self.enableGlobalHotKeys = try c.decodeIfPresent(Bool.self, forKey: .enableGlobalHotKeys) ?? defaults.enableGlobalHotKeys
+        self.dictationHotKey = try c.decodeIfPresent(HotKeyShortcut.self, forKey: .dictationHotKey) ?? defaults.dictationHotKey
+        self.readClipboardHotKey = try c.decodeIfPresent(HotKeyShortcut.self, forKey: .readClipboardHotKey) ?? defaults.readClipboardHotKey
+        self.autoCheckForUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckForUpdates) ?? defaults.autoCheckForUpdates
     }
 }
 
