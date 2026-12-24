@@ -1,5 +1,9 @@
 # MacSpeak
 
+[![Latest Release](https://img.shields.io/github/v/release/diegomadariaga/macspeak?label=release)](https://github.com/diegomadariaga/macspeak/releases/latest)
+[![Release Date](https://img.shields.io/github/release-date/diegomadariaga/macspeak?label=released)](https://github.com/diegomadariaga/macspeak/releases)
+[![Downloads](https://img.shields.io/github/downloads/diegomadariaga/macspeak/total?label=downloads)](https://github.com/diegomadariaga/macspeak/releases)
+
 Native, fast, and lightweight **macOS 26+** menu bar utility written in **Swift 6 + SwiftUI + AppKit** combining **Gemini Text-to-Speech (TTS)** streaming and **hybrid local Speech-to-Text (STT)** dictation.
 
 [Leer en Español](README.es.md)
@@ -15,6 +19,20 @@ Native, fast, and lightweight **macOS 26+** menu bar utility written in **Swift 
   3. **sherpa-onnx (ONNX Runtime)**: Real-time streaming `Zipformer` (ES/EN), `Moonshine` (ES/EN), `NVIDIA Parakeet TDT`, and `SenseVoice`, paired with **Silero VAD** for progressive utterance-by-utterance dictation.
 - **Hugging Face Model Manager & RAM Auto-Unload**: Curated catalog prioritizing Spanish & English with real progress, cancellation, SHA-256 verification, atomic installs into `~/Library/Application Support/MacSpeak/Models/`, and configurable idle RAM unloading.
 - **Security First**: Gemini API key stored exclusively in the **macOS Keychain** (`Security.framework`). Opt-in Accessibility auto-paste is only requested if enabled by the user.
+
+## Releases & Download
+
+Prebuilt Apple Silicon (`arm64`) binaries and SHA-256 checksums are published automatically on GitHub:
+
+- **[Latest Release](https://github.com/diegomadariaga/macspeak/releases/latest)** — download the newest `MacSpeak-v*-arm64.zip` and `.sha256` checksum.
+- **[All Releases](https://github.com/diegomadariaga/macspeak/releases)** — browse all versions and release notes.
+- **[Changelog](CHANGELOG.md)** — full history of notable changes.
+
+Verify the checksum after downloading (with both files in the same folder), unzip, and move `MacSpeak.app` to `/Applications`:
+
+```bash
+shasum -a 256 -c MacSpeak-v*-arm64.zip.sha256
+```
 
 ## Build & Run
 
