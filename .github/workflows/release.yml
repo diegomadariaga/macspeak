@@ -4,45 +4,115 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+concurrency:
+  group: release-please-main
+  cancel-in-progress: false
 
 jobs:
   release-please:
+    name: Release Please
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - name: Run Release Please
         id: release
+        uses: googleapis/release-please-action@v5
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  package-macos:
+  build-and-publish:
+    name: Build, Test & Publish Release
     needs: release-please
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    if: needs.release-please.outputs.release_created == 'true'
     runs-on: macos-26
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.sha || github.sha }}
+
+      - name: Cache Swift build artifacts
+        uses: actions/cache@v6
+        with:
+          path: .build
+          key: ${{ runner.os }}-swift-release-${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**/*.swift', 'Tests/**/*.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-swift-release-
+            ${{ runner.os }}-swift-ci-
+
       - name: Bootstrap sherpa-onnx runtime
         run: ./scripts/setup_sherpa.sh
-      - name: Build & Package MacSpeak.app
-        run: ./scripts/build_app.sh --version "${{ needs.release-please.outputs.version }}"
-      - name: Archive & Checksum
-        run: |
-          cd dist
-          ditto -c -k --sequesterRsrc --keepParent MacSpeak.app "MacSpeak-${{ needs.release-please.outputs.tag_name }}-arm64.zip"
-          shasum -a 256 "MacSpeak-${{ needs.release-please.outputs.tag_name }}-arm64.zip" > "MacSpeak-${{ needs.release-please.outputs.tag_name }}-arm64.zip.sha256"
-      - name: Upload Release Assets
+
+      - name: Run tests
+        run: ./scripts/run_tests.sh
+
+      - name: Build MacSpeak.app and package artifacts
+        run: ./scripts/release.sh "${{ needs.release-please.outputs.version }}" --dry-run --skip-tests
+
+      - name: Upload assets and publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
         run: |
-          gh release upload "${{ needs.release-please.outputs.tag_name }}" \
-            "dist/MacSpeak-${{ needs.release-please.outputs.tag_name }}-arm64.zip" \
-            "dist/MacSpeak-${{ needs.release-please.outputs.tag_name }}-arm64.zip.sha256" \
+          set -euo pipefail
+
+          for i in $(seq 1 15); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              break
+            fi
+            if [[ "$i" -eq 15 ]]; then
+              echo "Error: draft release '${TAG}' not found." >&2
+              exit 1
+            fi
+            sleep 2
+          done
+
+          gh release upload "$TAG" \
+            dist/MacSpeak.dmg \
+            dist/MacSpeak.dmg.sha256 \
+            dist/MacSpeak.zip \
+            dist/MacSpeak.zip.sha256 \
             --clobber
+
+          EXISTING_BODY="$(gh release view "$TAG" --json body --jq '.body')"
+          SHA256="$(awk '{print $1}' dist/MacSpeak.dmg.sha256)"
+          ZIP_SHA256="$(awk '{print $1}' dist/MacSpeak.zip.sha256)"
+
+          printf '%s\n' "$EXISTING_BODY" > /tmp/release-notes.md
+          cat >> /tmp/release-notes.md <<EOF
+
+          ---
+
+          ## Installation
+
+          1. Download **MacSpeak.dmg** below.
+          2. Open the DMG and drag **MacSpeak.app** into **Applications**.
+          3. Since MacSpeak is currently ad-hoc signed (not Apple-notarized), clear the quarantine attribute before opening it for the first time:
+
+          \`\`\`bash
+          xattr -cr /Applications/MacSpeak.app
+          \`\`\`
+
+          ### Checksums (SHA-256)
+          \`\`\`
+          ${SHA256}  MacSpeak.dmg
+          ${ZIP_SHA256}  MacSpeak.zip
+          \`\`\`
+          EOF
+
+          gh release edit "$TAG" \
+            --title "MacSpeak ${TAG}" \
+            --notes-file /tmp/release-notes.md \
+            --draft=false
